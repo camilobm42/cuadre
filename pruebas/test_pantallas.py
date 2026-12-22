@@ -49,6 +49,7 @@ FORMULARIOS = [('anotar', 'menuAnotar()'), ('gasto', "formMov('gastos')"), ('edi
                ('ingreso', "formMov('ingresos')"), ('ahorro', "formMov('ahorro')"), ('pago fijo', "formPago('fijos')"), ('cuota', "formPago('cuotas')"),
                ('deuda', "formLista('deuda',listas().deuda.find(d=>d.id==='deudaL'))"), ('meta', "formLista('meta',listas().meta.find(d=>d.id==='metaL'))"),
                ('categoría', "formLista('categoria',listas().categoria.find(d=>d.id==='catL'))"), ('conexión', 'formConexion()'), ('copia', 'menuCopia()'),
+               ('cambio de año', 'explicarAnio()'),
                ('enlace nuevo', "confirmarEnlace('https://script.google.com/macros/s/OTRO/exec','x')")]
 async def main():
     errs = []; carpeta = sys.argv[1] if len(sys.argv) > 1 else None
@@ -67,9 +68,10 @@ async def main():
                 for n, js in PANTALLAS: await g.evaluate(js); await mirar(n)
                 await g.evaluate("U.tab='mes';U.sub=null;render()")
                 for n, js in FORMULARIOS: await g.evaluate(f'void {js}'); await mirar(n); await g.evaluate('cerrarSheet()'); await g.wait_for_timeout(350)
+                await g.evaluate("S.data.anio=2020;U.tab='mes';U.sub=null;invalidar();render()"); await mirar('aviso de año')
                 await c.close(); return w, malos
             for w, malos in await asyncio.gather(*map(ancho_, ANCHOS)):
-                R.ok(f'{w} px: {len(PANTALLAS)} pantallas y {len(FORMULARIOS)} formularios bien', not malos, ''.join('\n     - ' + m for m in malos[:40]))
+                R.ok(f'{w} px: {len(PANTALLAS)+1} pantallas y {len(FORMULARIOS)} formularios bien', not malos, ''.join('\n     - ' + m for m in malos[:40]))
             await b.close()
     R.ok('Sin errores en la app', not errs, errs[:3]); R.salir()
 asyncio.run(main())

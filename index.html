@@ -941,11 +941,18 @@ function verRechazados(){
     <button class="btn primary mt" data-act="reintentarRech">${ic('refresh')} Reintentar todos</button>`);
 }
 /* Avisos en rojo arriba */
+// Cambió el año y en el Excel (Ajustes, C4) sigue el anterior: lo nuevo quedaría con fecha del año pasado
+const anioAtrasado = () => !S.demo && !!S.data && new Date().getFullYear() > anio();
+function explicarAnio(){
+  const a = anio(), n = new Date().getFullYear();
+  preguntar('Falta pasar a '+n, `Mientras el Excel siga en ${a}, lo que anotes queda con fecha de ${a}. Si puedes, espera para anotar lo de ${n}.<br><br>1. Prepara el cierre: saldos de deudas, ahorros y pagos fijos de ${n}.<br>2. En el Excel, pestaña <b>Ajustes</b>, cambia el año (celda C4) a <b>${n}</b>.<br>3. Vuelve aquí y sincroniza.<br><br>Lo de ${a} no se borra.`, [{t:'Entendido', v:1, cls:'primary'}]);
+}
 function vAlerta(){
   if(S.demo || !S.cfg.url) return '';
   if(S.freno) return `<button class="alerta" data-act="verFreno">${ic('alert-triangle')}<span>La base de datos tiene menos datos que este celular. <u>Revisar</u></span></button>`;
   const nr = S.rechazados.length;
   if(nr) return `<button class="alerta" data-act="verRech">${ic('alert-triangle')}<span>${nr===1?'1 cambio no se pudo guardar':nr+' cambios no se pudieron guardar'} en la base de datos. <u>Revisar</u></span></button>`;
+  if(anioAtrasado()) return `<button class="alerta" data-act="verAnio">${ic('alert-triangle')}<span>Ya es ${new Date().getFullYear()}, pero el Excel sigue en ${anio()}. Lo que anotes quedará en ${anio()}. <u>Ver qué hacer</u></span></button>`;
   const h = S.lastSync ? (Date.now()-S.lastSync)/3600000 : 0;
   if(h > 48){ const d = Math.floor(h/24);
     return `<button class="alerta" data-act="syncYa">${ic('clock-exclamation')}<span>Sin guardar en la base de datos hace ${d} día${d===1?'':'s'}${S.outbox.length?' · '+S.outbox.length+(S.outbox.length===1?' cambio esperando':' cambios esperando'):''}. Abre la app con internet. <u>Reintentar</u></span></button>`; }
@@ -1363,7 +1370,7 @@ function limitesMes(m){ const a=anio(); return {min:`${a}-${pad(m)}-01`, max:`${
 
 function menuAnotar(){
   const m = U.mes;
-  abrirSheet(head('pencil-plus','¿Qué quieres anotar?') + `<p class="note" style="margin:0">Se guarda en <b>${MES_N[m-1]}</b></p>
+  abrirSheet(head('pencil-plus','¿Qué quieres anotar?') + `<p class="note" style="margin:0">Se guarda en <b>${MES_N[m-1]}${anioAtrasado()?' de '+anio()+', no de '+new Date().getFullYear():''}</b></p>
     <div class="menu5 mt">
       <button class="wide" data-act="nuevoMov" data-v="gastos" style="background:var(--cl);color:#B4472C"><span class="e">${ic('shopping-cart')}</span><span>Gasto<br><small>Mercado, gasolina, restaurante…</small></span></button>
       <button data-act="nuevoMov" data-v="ingresos" style="background:var(--gl);color:#00795F"><span class="e">${ic('cash')}</span>Ingreso<small>Salario, ventas…</small></button>
@@ -1843,6 +1850,7 @@ document.addEventListener('click', async e=>{
     case 'verRech': verRechazados(); break;
     case 'descartarRech': S.rechazados.splice(Number(el.dataset.i),1); guardar(); render(); if(S.rechazados.length) verRechazados(); else cerrarSheet(); break;
     case 'reintentarRech': { const ops = sellar(S.rechazados.map(r=>r.op)); S.rechazados = []; S.outbox = S.outbox.concat(ops); guardar(); invalidar(); cerrarSheet(); render(); sincronizar(true); break; }
+    case 'verAnio': explicarAnio(); break;
     case 'verRespaldo': { const rp = (S.data||{}).respaldo||{};
       preguntar('Respaldo nocturno', (rp.ts?'El último se guardó el <b>'+new Date(rp.ts).toLocaleDateString('es-CO',{day:'numeric',month:'long'})+'</b>.':'Todavía no se ha guardado ninguno.')+(rp.error?'<br>Error: '+esc(rp.error):'')+'<br><br>En el Excel: <b>Extensiones → Apps Script</b>, elige la función <b>configurar</b> y toca <b>Ejecutar</b>. Tus datos siguen bien; lo que falta es la copia.', [{t:'Entendido', v:1, cls:'primary'}]); break; }
     case 'menuCopia': menuCopia(); break;
