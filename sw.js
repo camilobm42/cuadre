@@ -1,5 +1,5 @@
 // Cuadre — funciona sin internet
-const CACHE = 'cuadre-v1.6.0';
+const CACHE = 'cuadre-v1.6.1';
 const BASE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon.svg', './favicon.ico', './logo-piezas.svg', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

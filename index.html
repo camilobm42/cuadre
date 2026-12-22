@@ -472,7 +472,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 /* =====================================================
    Cuadre — app sin conexión + puente a Excel
    ===================================================== */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const LS = 'finfam_v1';
 const MES_N = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const MES_C = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
@@ -654,7 +654,7 @@ async function sincronizar(manual){
   if(U.syncing) return false;
   if(!manual && Date.now() < U.proximo) return false;
   if(!navigator.onLine){ U.status='off'; pintarEstado(); return false; }
-  U.syncing = true; U.status = 'sync'; pintarEstado();
+  U.syncing = true; U.status = 'sync'; pintarEstado(); const puente = S.cfg.url;
   const lote = S.outbox.slice(0,120); lote.forEach(o=>U.inflight.add(o.opId));
   const ctrl = new AbortController(); const tm = setTimeout(()=>ctrl.abort(), 60000);
   let ok = false;
@@ -663,7 +663,7 @@ async function sincronizar(manual){
       headers:{'Content-Type':'text/plain;charset=utf-8'},
       body: JSON.stringify({k:S.cfg.key, ops:lote, quien:S.cfg.user, v:APP_VERSION})});
     let j; try{ j = await r.json(); }catch(e){ throw new Error('El puente no respondió bien. Revisa el enlace.'); }
-    if(!S.cfg.url) return false;            // se desconectó (en otra pestaña) mientras respondía
+    if(S.cfg.url !== puente) return false;  // se desconectó o cambió de puente mientras respondía
     if(!j.ok){ const e=new Error(j.error||'Error del puente'); e.code=j.code; throw e; }
     if(!(Number(j.version)>=3)){ const e=new Error('Actualiza el puente (Codigo.gs) a la versión nueva'); e.code='version'; throw e; }
     if(!estadoValido(j.estado)) throw new Error('La base de datos respondió algo incompleto. No cambié nada.');
@@ -898,30 +898,33 @@ async function guardarConexion(){
   if(!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return errF('El enlace debe empezar por https://script.google.com/');
   if(!key) return errF('Escribe la clave familiar');
   const btn = $('#c-btn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Probando…';
-  try{
-    const r = await fetch(url, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({k:key, ops:[], quien:S.cfg.user})});
-    const j = await r.json();
-    if(!j.ok) throw new Error(j.code==='clave' ? 'La clave no coincide con la del puente' : (j.error||'Error'));
-    if(!(Number(j.version)>=3)) throw new Error('Ese puente está desactualizado: pega el Codigo.gs nuevo');
-    if(!estadoValido(j.estado)) throw new Error('La base de datos respondió algo incompleto');
-    let subir = [];
-    if(frenoDispara(S.data, j.estado)){
-      cerrarSheet();
-      const v = await preguntar('Esta base de datos tiene menos información', `Este celular tiene <b>${contarEstado(S.data)}</b> registros y esa base de datos <b>${contarEstado(j.estado)}</b>. ¿Seguro que es la correcta?`,
-        [{t:'🛟 Usarla y subirle mi copia', v:'subir', cls:'primary'},{t:'Usarla así', v:'usar', cls:'soft'},{t:'Cancelar', v:null, cls:'ghost'}]);
-      if(!v) return;
-      await guardarCopiaLocal('antes de cambiar conexión');
-      if(v==='subir') subir = sellar(opsRecuperar(S.data, j.estado));
-    }
-    S.cfg.url = url; S.cfg.key = key; S.freno = null;
-    S.data = j.estado; S.lastSync = Date.now(); S.outbox = subir.concat(S.outbox);
-    U.err=''; U.status = S.outbox.length ? 'pend' : 'ok'; U.fallos=0; U.proximo=0;
-    guardar(); invalidar(); cerrarSheet(); render(); toast('🔑 Conexión actualizada');
-    if(S.outbox.length) sincronizar(true);
-  }catch(e){
+  try{ await cambiarConexion(url, key); }
+  catch(e){
     const b = $('#c-btn'); if(b){ b.disabled = false; b.textContent = 'Probar y guardar'; }
     errF(navigator.onLine ? ('No pude conectar: '+(e.message||e)) : 'Necesitas internet para probar la conexión');
   }
+}
+// Prueba la conexión nueva y solo si responde bien la cambia. Lo que falta por subir se conserva
+async function cambiarConexion(url, key){
+  const r = await fetch(url, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({k:key, ops:[], quien:S.cfg.user})});
+  const j = await r.json();
+  if(!j.ok) throw new Error(j.code==='clave' ? 'La clave no coincide con la del puente' : (j.error||'Error'));
+  if(!(Number(j.version)>=3)) throw new Error('Ese puente está desactualizado: pega el Codigo.gs nuevo');
+  if(!estadoValido(j.estado)) throw new Error('La base de datos respondió algo incompleto');
+  let subir = [];
+  if(frenoDispara(S.data, j.estado)){
+    cerrarSheet();
+    const v = await preguntar('Esta base de datos tiene menos información', `Este celular tiene <b>${contarEstado(S.data)}</b> registros y esa base de datos <b>${contarEstado(j.estado)}</b>. ¿Seguro que es la correcta?`,
+      [{t:'🛟 Usarla y subirle mi copia', v:'subir', cls:'primary'},{t:'Usarla así', v:'usar', cls:'soft'},{t:'Cancelar', v:null, cls:'ghost'}]);
+    if(!v) return;
+    await guardarCopiaLocal('antes de cambiar conexión');
+    if(v==='subir') subir = sellar(opsRecuperar(S.data, j.estado));
+  }
+  S.cfg.url = url; S.cfg.key = key; S.freno = null;
+  S.data = j.estado; S.lastSync = Date.now(); S.outbox = subir.concat(S.outbox);
+  U.err=''; U.status = S.outbox.length ? 'pend' : 'ok'; U.fallos=0; U.proximo=0;
+  guardar(); invalidar(); cerrarSheet(); render(); toast('🔑 Conexión actualizada');
+  if(S.outbox.length) sincronizar(true);
 }
 
 /* Que el sistema no borre los datos de este celular */
@@ -1681,7 +1684,7 @@ async function borrarLista(){
 
 /* ---------------- usuario / conexión ---------------- */
 function elegirUsuario(){
-  const per = cfg().personas||[]; if(!per.length || S.cfg.user) return;
+  const per = cfg().personas||[]; if(!per.length || S.cfg.user || F) return;
   abrirSheet(head('user','¿Quién usa este celular?') + `<p class="note">Así se sabe quién anotó cada cosa.</p>
     <div class="menu5 mt">${per.map(p=>`<button data-act="setUser" data-v="${esc(p)}" style="background:var(--pl);color:#2A45A8"><span class="e">${ic('user-circle')}</span>${esc(p)}</button>`).join('')}</div>`);
 }
@@ -1723,12 +1726,26 @@ async function compartir(){
   try{ await navigator.clipboard.writeText(texto); toast('🔗 Instrucciones copiadas. Envíalas por WhatsApp'); }
   catch(e){ preguntar('Enlace de conexión', `<input class="inp" value="${esc(link)}" readonly onclick="this.select()">`, [{t:'Listo', v:1}]); }
 }
+// Abrieron un enlace de conexión en un celular que ya está conectado: nunca se cambia sin preguntar
+async function confirmarEnlace(url, key){
+  if(!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return toast('⚠️ Ese enlace de conexión no es válido','err');
+  const n = S.outbox.length, otra = url !== S.cfg.url;
+  const v = await preguntar(otra ? '¿Cambiar de base de datos?' : '¿Cambiar la clave guardada?',
+    `Este celular ya está conectado y abriste un enlace ${otra ? 'hacia <b>otra</b> base de datos' : 'con una clave distinta'}. Si no lo esperabas, deja todo como está.` +
+    (n ? `<br><br>Hay <b>${pl(n,'cambio','cambios')}</b> sin subir. No se ${n===1?'pierde':'pierden'}: si cambias, ${n===1?'subirá':'subirán'} a la base de datos del enlace.` : ''),
+    [{t:'Dejar todo como está', v:null, cls:'primary'}, {t:'Usar el enlace nuevo', v:'cambiar', cls:'soft'}]);
+  if(!v) return;
+  try{ await cambiarConexion(url, key); }
+  catch(e){ toast('⚠️ '+(navigator.onLine ? 'No pude conectar. Todo sigue como estaba' : 'Sin internet. Todo sigue como estaba'),'err'); }
+}
 function leerHash(){
   const m = location.hash.match(/#c=([^&]+)/); if(!m) return;
   history.replaceState(null, '', location.pathname + location.search);
   try{
     const o = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
-    if(o.u && o.k && o.u !== S.cfg.url){ setTimeout(()=>{ render(); const u=$('#w-url'), k=$('#w-key'); if(u&&k){ u.value=o.u; k.value=o.k; conectar(o.u,o.k); } else { conectar(o.u,o.k); } }, 50); }
+    if(!o.u || !o.k) return;
+    if(S.data && S.cfg.url && !S.demo){ if(o.u !== S.cfg.url || o.k !== S.cfg.key) setTimeout(()=>confirmarEnlace(o.u, o.k), 50); }
+    else { setTimeout(()=>{ render(); const u=$('#w-url'), k=$('#w-key'); if(u&&k){ u.value=o.u; k.value=o.k; conectar(o.u,o.k); } else { conectar(o.u,o.k); } }, 50); }
   }catch(e){}
 }
 
