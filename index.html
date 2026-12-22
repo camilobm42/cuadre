@@ -364,7 +364,7 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--t)}
 /* =====================================================
    Cuadre — app sin conexión + puente a Excel
    ===================================================== */
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.5.3';
 const LS = 'finfam_v1';
 const MES_N = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const MES_C = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
@@ -394,13 +394,24 @@ const vacio = (icono, texto) => `<div class="empty"><div class="e">${ic(icono)}<
 const COLORES = ['#3F63D8','#00B894','#E17055','#0984E3','#F9B931','#E84393','#00CEC9','#A29BFE','#FF7675','#2ECC71','#74B9FF','#FD9644','#8E44AD','#16A085','#D35400','#3867D6'];
 
 /* ---------------- estado guardado ---------------- */
-function base(){ return {ver:1, cfg:{url:'',key:'',user:''}, data:null, outbox:[], lastSync:0, demo:false, ui:{}}; }
+function base(){ return {ver:1, cfg:{url:'',key:'',user:''}, data:null, outbox:[], lastSync:0, demo:false, ui:{}, rechazados:[]}; }
 let S = cargar();
 function cargar(){
   try{ const x = JSON.parse(localStorage.getItem(LS)); if(x && x.ver===1) return Object.assign(base(), x); }catch(e){}
   return base();
 }
+/* Dos pestañas abiertas (en el PC): cada una respeta los cambios pendientes que anotó la otra */
+const OPS_VISTAS = new Set(S.outbox.map(o=>o.opId));
+function juntarPestanas(){
+  if(!S.cfg.url) return;
+  try{
+    const x = JSON.parse(localStorage.getItem(LS)); if(!x || !Array.isArray(x.outbox)) return;
+    const ajenas = x.outbox.filter(o=>o.opId && !OPS_VISTAS.has(o.opId));
+    if(ajenas.length){ S.outbox = S.outbox.concat(ajenas).sort((a,b)=>(a.ts||0)-(b.ts||0)); invalidar(); }
+  }catch(e){}
+}
 function guardar(){
+  juntarPestanas(); S.outbox.forEach(o=>OPS_VISTAS.add(o.opId));
   try{ localStorage.setItem(LS, JSON.stringify(S)); }
   catch(e){ toast('⚠️ No pude guardar en este celular','err'); }
 }
@@ -487,11 +498,18 @@ function vistaTotal(){ return aplicarOps((S.data?S.data.filas:[]), S.outbox.filt
 function vista(){ if(!_vista){ const a = anio(); _vista = vistaTotal().filter(r=>(Number(r.anio)||a)===a); } return _vista; }
 function filasMes(m, sec){ return vista().filter(r=>r.mes===m && (!sec || r.sec===sec)); }
 
+// Cada movimiento lleva el código de su deuda/meta/categoría: si la renombran en otro celular, el puente lo pone bajo el nombre nuevo
+const REFS = {gastos:['nombre','categoria'], fijos:['cat','categoria'], ingresos:['nombre','ingreso'], cuotas:['nombre','deuda'], ahorro:['nombre','meta']};
+function ponerRef(op){
+  const r = REFS[op.sec]; if(!r || !op.f || op.f[r[0]]==null) return;
+  const x = listas()[r[1]].find(k=>k.n===op.f[r[0]]); if(x) op.ref = {[r[0]]: x.id};
+}
 function encolar(list){
   if(!Array.isArray(list)) list=[list];
   for(const op of list){
     op.opId = uid('o'); op.ts = Date.now(); op.who = S.cfg.user || '';
     if(CAMPOS[op.sec] && op.anio==null) op.anio = anio();
+    ponerRef(op);
     if(S.demo){ if(LSEC[op.sec]) aplicarLista(arrServidor(op.sec), [op]); else S.data.filas = aplicarOps(S.data.filas, [op]); continue; }
     if(op.op==='delete'){
       // Si la fila nunca llegó al Excel, se borra de la cola y listo
@@ -511,7 +529,14 @@ function programarSync(ms){ clearTimeout(U.tSync); U.tSync = setTimeout(()=>sinc
 /* ---- freno: si la base de datos llega con muchos menos datos que el celular, no se aplica ---- */
 function contarEstado(d){ if(!d) return 0; const c = d.config||{}; return (d.filas||[]).length + (c.categorias||[]).length + (c.ingresos||[]).length + (d.deudas||[]).length + (d.metas||[]).length; }
 function estadoValido(e){ return !!(e && Array.isArray(e.filas) && e.config && Array.isArray(e.config.categorias)); }
-function frenoDispara(antes, ahora){ const a = contarEstado(antes), b = contarEstado(ahora); return a>=5 && (a-b)>=5 && b < a*0.9; }
+// Registros que este celular tenía y que en la base ya no están ni aparecen marcados como borrados (alguien quitó filas a mano)
+function perdidos(antes, ahora){
+  if(!antes || !Array.isArray(ahora.borradas)) return null;       // puente viejo: no lo informa
+  const hay = new Set(ahora.borradas); const ids = d => (d.filas||[]).map(r=>r.id).concat(...Object.keys(LSEC).map(s=>listaDe(d,s).map(x=>x.id)));
+  ids(ahora).forEach(i=>hay.add(i));
+  return ids(antes).filter(i=>!hay.has(i)).length;
+}
+function frenoDispara(antes, ahora){ const p = perdidos(antes, ahora); if(p!==null) return p>0; const a = contarEstado(antes), b = contarEstado(ahora); return a>=5 && (a-b)>=5 && b < a*0.9; }
 
 async function sincronizar(manual){
   if(S.demo || !S.cfg.url) return false;
@@ -528,13 +553,14 @@ async function sincronizar(manual){
       headers:{'Content-Type':'text/plain;charset=utf-8'},
       body: JSON.stringify({k:S.cfg.key, ops:lote, quien:S.cfg.user, v:APP_VERSION})});
     let j; try{ j = await r.json(); }catch(e){ throw new Error('El puente no respondió bien. Revisa el enlace.'); }
+    if(!S.cfg.url) return false;            // se desconectó (en otra pestaña) mientras respondía
     if(!j.ok){ const e=new Error(j.error||'Error del puente'); e.code=j.code; throw e; }
     if(!(Number(j.version)>=3)){ const e=new Error('Actualiza el puente (Codigo.gs) a la versión nueva'); e.code='version'; throw e; }
     if(!estadoValido(j.estado)) throw new Error('La base de datos respondió algo incompleto. No cambié nada.');
     if(frenoDispara(S.data, j.estado)){
       // No se aplica: se guarda aparte y se le pregunta a la persona. La cola se deja completa
       // (volver a mandar un cambio no lo duplica), así este celular sigue viendo todo lo suyo.
-      S.freno = {ts:Date.now(), antes:contarEstado(S.data), ahora:contarEstado(j.estado), estado:j.estado};
+      S.freno = {ts:Date.now(), antes:contarEstado(S.data), ahora:contarEstado(j.estado), faltan:perdidos(S.data, j.estado), estado:j.estado};
       U.err = 'Revisar base de datos'; guardar(); invalidar();
       setTimeout(mostrarFreno, 200);
       return false;
@@ -543,7 +569,12 @@ async function sincronizar(manual){
     S.outbox = S.outbox.filter(o=>!hechas.has(o.opId));
     S.data = j.estado; S.lastSync = Date.now();
     U.fallos = 0; U.proximo = 0; U.err = ''; ok = true;
-    if((j.errores||[]).length) toast('⚠️ '+j.errores.length+' cambio(s) no se pudieron guardar en la base de datos: '+j.errores[0].error,'err');
+    if((j.errores||[]).length){
+      // Lo que la base no aceptó no se bota: queda guardado aparte para revisarlo
+      const porId = new Map(lote.map(o=>[o.opId,o]));
+      j.errores.forEach(e=>{ const op = porId.get(e.opId); if(op) S.rechazados.push({op, error:e.error, ts:Date.now()}); });
+      toast('⚠️ '+(j.errores.length===1?'1 cambio no se pudo guardar':j.errores.length+' cambios no se pudieron guardar')+'. Toca el aviso rojo','err');
+    }
     guardar(); invalidar(); copiaDiaria();
   }catch(e){
     U.fallos++;
@@ -596,7 +627,7 @@ async function mostrarFreno(){
   if(!S.freno || F) return;
   const fz = S.freno;
   const v = await preguntar('⚠️ La base de datos tiene menos información',
-    `Este celular tiene <b>${fz.antes}</b> registros, pero la base de datos en Drive ahora tiene <b>${fz.ahora}</b>. Puede que alguien haya borrado filas del Excel por error.<br><br>No cambié nada en este celular. ¿Qué hago?`,
+    `${fz.faltan ? `En la base de datos de Drive ${fz.faltan===1?'falta <b>1</b> registro':'faltan <b>'+fz.faltan+'</b> registros'} que este celular sí tiene.` : `Este celular tiene <b>${fz.antes}</b> registros, pero la base de datos en Drive ahora tiene <b>${fz.ahora}</b>.`} Puede que alguien haya borrado filas del Excel por error.<br><br>No cambié nada en este celular. ¿Qué hago?`,
     [{t:'🛟 Subir mi copia a la base de datos', v:'subir', cls:'primary'},
      {t:'✅ Está bien, lo borramos a propósito', v:'aceptar', cls:'soft'},
      {t:'Decidir después', v:null, cls:'ghost'}]);
@@ -788,13 +819,25 @@ async function pedirPersistencia(){
   try{ if(navigator.storage && navigator.storage.persist){ U.persist = (await navigator.storage.persisted()) || (await navigator.storage.persist()); } }catch(e){}
 }
 
+/* Cambios que la base de datos no aceptó */
+function verRechazados(){
+  const NOM = {fijos:'Pago fijo', cuotas:'Cuota', ingresos:'Ingreso', ahorro:'Ahorro', gastos:'Gasto', categoria:'Categoría', ingreso:'Fuente de ingreso', deuda:'Deuda', meta:'Meta'};
+  const QUE = {create:'nuevo', patch:'cambio', delete:'eliminar'};
+  abrirSheet(head('alert-triangle','Cambios sin guardar') + `<p class="note">La base de datos no aceptó esto. No se ha perdido: puedes reintentar o descartarlo.</p>
+    <div class="list mt">${S.rechazados.map((r,i)=>{ const f=r.op.f||{}; return `<div class="item"><div class="tx"><div class="t1">${esc(NOM[r.op.sec]||r.op.sec)} · ${esc(f.nombre||f.n||QUE[r.op.op]||'')}${f.valor?' · '+fmt(f.valor):''}</div><div class="t2">${esc(r.error)}</div></div><button class="chip" data-act="descartarRech" data-i="${i}">Descartar</button></div>`; }).join('')}</div>
+    <button class="btn primary mt" data-act="reintentarRech">${ic('refresh')} Reintentar todos</button>`);
+}
 /* Avisos en rojo arriba */
 function vAlerta(){
   if(S.demo || !S.cfg.url) return '';
   if(S.freno) return `<button class="alerta" data-act="verFreno">${ic('alert-triangle')}<span>La base de datos tiene menos datos que este celular. <u>Revisar</u></span></button>`;
+  const nr = S.rechazados.length;
+  if(nr) return `<button class="alerta" data-act="verRech">${ic('alert-triangle')}<span>${nr===1?'1 cambio no se pudo guardar':nr+' cambios no se pudieron guardar'} en la base de datos. <u>Revisar</u></span></button>`;
   const h = S.lastSync ? (Date.now()-S.lastSync)/3600000 : 0;
   if(h > 48){ const d = Math.floor(h/24);
     return `<button class="alerta" data-act="syncYa">${ic('clock-exclamation')}<span>Sin guardar en la base de datos hace ${d} día${d===1?'':'s'}${S.outbox.length?' · '+S.outbox.length+(S.outbox.length===1?' cambio esperando':' cambios esperando'):''}. Abre la app con internet. <u>Reintentar</u></span></button>`; }
+  const rp = S.data && S.data.respaldo;
+  if(rp && rp.viejo) return `<button class="alerta" data-act="verRespaldo">${ic('clock-exclamation')}<span>El respaldo nocturno en Drive no está funcionando. <u>Ver qué hacer</u></span></button>`;
   return '';
 }
 
@@ -1123,7 +1166,7 @@ function vAjustes(){
       <button class="opt" data-act="menuCopia"><span class="e" style="background:var(--gl);color:#00795F">${ic('download')}</span><span class="tx">Descargar copia<small>${copiaTxt}</small></span><span class="chev">${ic('chevron-right')}</span></button>
       <button class="opt" data-act="restaurarArchivo"><span class="e" style="background:var(--gl);color:#00795F">${ic('folder-open')}</span><span class="tx">Restaurar desde un archivo<small>Una copia .json que descargaste antes</small></span><span class="chev">${ic('chevron-right')}</span></button>
       ${S.demo?'':`<button class="opt" data-act="copiasLocales"><span class="e" style="background:var(--gl);color:#00795F">${ic('history')}</span><span class="tx">Copias automáticas de este celular<small>Una por día, las últimas 7</small></span><span class="chev">${ic('chevron-right')}</span></button>`}
-      <p class="note" style="margin-bottom:0">${ic('shield-check')} Además, cada noche queda un .xlsx en Drive › Finanzas Personales › Respaldos.${U.persist===true?' Este celular tiene los datos protegidos para que el sistema no los borre.':''}</p>
+      <p class="note" style="margin-bottom:0">${ic('shield-check')} Además, cada noche queda un .xlsx en Drive › Finanzas Personales › Respaldos.${S.data && S.data.respaldo && S.data.respaldo.ts ? ' Último: <b>'+new Date(S.data.respaldo.ts).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'</b>.' : ''}${U.persist===true?' Este celular tiene los datos protegidos para que el sistema no los borre.':''}</p>
     </section>
     ${S.demo?'':`<section class="card mt"><button class="opt" data-act="desconectar" style="border:0"><span class="e" style="background:var(--cl);color:var(--c)">${ic('logout')}</span><span class="tx" style="color:var(--c)">Desconectar este celular<small>Solo si no hay cambios sin subir</small></span><span class="chev">${ic('chevron-right')}</span></button></section>`}
     <p class="note" style="text-align:center">Versión ${APP_VERSION}</p></main>`;
@@ -1639,6 +1682,7 @@ document.addEventListener('click', async e=>{
     case 'salirDemo': S = base(); guardar(); U.tab='mes'; U.sub=null; U.mes=null; render(); break;
     case 'desconectar': {
       const n = S.outbox.length;
+      if(S.rechazados.length){ verRechazados(); break; }
       if(n || S.freno){
         const v = await preguntar('Todavía no se puede desconectar', S.freno ? 'Primero resuelve el aviso de la base de datos.' : `Hay <b>${n}</b> cambio(s) que aún no llegan a la base de datos y se perderían. Conéctate a internet y sincroniza, o descarga una copia.`,
           [{t:'🔄 Sincronizar ahora', v:'sync', cls:'primary'},{t:'⬇️ Descargar copia', v:'copia', cls:'soft'},{t:'Cancelar', v:null, cls:'ghost'}]);
@@ -1651,6 +1695,11 @@ document.addEventListener('click', async e=>{
       break;
     }
     case 'verFreno': mostrarFreno(); break;
+    case 'verRech': verRechazados(); break;
+    case 'descartarRech': S.rechazados.splice(Number(el.dataset.i),1); guardar(); render(); if(S.rechazados.length) verRechazados(); else cerrarSheet(); break;
+    case 'reintentarRech': { const ops = sellar(S.rechazados.map(r=>r.op)); S.rechazados = []; S.outbox = S.outbox.concat(ops); guardar(); invalidar(); cerrarSheet(); render(); sincronizar(true); break; }
+    case 'verRespaldo': { const rp = (S.data||{}).respaldo||{};
+      preguntar('Respaldo nocturno', (rp.ts?'El último se guardó el <b>'+new Date(rp.ts).toLocaleDateString('es-CO',{day:'numeric',month:'long'})+'</b>.':'Todavía no se ha guardado ninguno.')+(rp.error?'<br>Error: '+esc(rp.error):'')+'<br><br>En el Excel: <b>Extensiones → Apps Script</b>, elige la función <b>configurar</b> y toca <b>Ejecutar</b>. Tus datos siguen bien; lo que falta es la copia.', [{t:'Entendido', v:1, cls:'primary'}]); break; }
     case 'menuCopia': menuCopia(); break;
     case 'descargarYa': descargarCopia(); break;
     case 'restaurarArchivo': elegirArchivoCopia(); break;
@@ -1675,6 +1724,12 @@ document.addEventListener('touchend', e=>{
   if(Math.abs(dx)>70 && Math.abs(dy)<45){ if(dx<0) irMes(U.mes+1,'l'); else irMes(U.mes-1,'r'); }
 }, {passive:true});
 
+window.addEventListener('storage', e=>{   // la otra pestaña guardó algo
+  if(e.key!==LS) return;
+  S = cargar(); S.outbox.forEach(o=>OPS_VISTAS.add(o.opId)); invalidar();
+  if(!U.syncing) U.status = S.outbox.length ? 'pend' : 'ok';
+  render();
+});
 window.addEventListener('online', ()=>{ U.status='pend'; U.proximo=0; pintarEstado(); sincronizar(); });
 window.addEventListener('offline', ()=>{ U.status='off'; pintarEstado(); });
 document.addEventListener('visibilitychange', ()=>{
