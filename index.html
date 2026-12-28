@@ -380,7 +380,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .switch>span .ic{margin-right:4px}
 /* lo que necesito y presupuesto */
 .over,.cat .sub.over{color:var(--co)}
-.nec{display:block;width:100%;text-align:left;margin-top:12px;padding:15px 16px 14px;transition:transform .12s}
+.nec{display:block;width:100%;text-align:left;margin-top:12px;padding:16px 18px;transition:transform .12s}
 .nec:active{transform:scale(.985)}
 .nec>span{display:block}
 .nec .nec-t{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -1370,6 +1370,7 @@ function vMas(){
       <div class="note">
         • Toca <b>＋</b> para anotar un gasto, ingreso, ahorro, pago fijo o abono.<br>
         • En <b>Pagos</b> toca el círculo cuando pagues algo.<br>
+        • <b>Necesito</b> suma tus pagos y presupuestos del mes. <b>Por conseguir</b> es lo que falta. Toca una categoría para ajustar su presupuesto.<br>
         • Desliza a los lados o usa ‹ › para cambiar de mes. La app siempre abre en el mes de hoy.<br>
         • Deudas, metas, categorías y fuentes de ingreso se crean y se editan aquí mismo.<br>
         • Funciona sin internet: lo que anotes se guarda en el celular y se sube solo al Excel (tu respaldo) cuando vuelva la señal.
@@ -1404,7 +1405,7 @@ function vAno(){
       <p class="note" style="margin-bottom:0">Toca un mes para abrirlo.</p></section></main>`;
 }
 function vComparar(){
-  const cs = cfg().categorias.filter(c=>c.n!==cfg().catDeuda && (seSuma(c) || Number(c.p)>0));
+  const cs = cfg().categorias.filter(c=>c.n!==cfg().catDeuda && (seSuma(c) || Number(c.p)>0)).sort((a,b)=>seSuma(b)-seSuma(a));
   const una = cs.find(c=>c.id===U.comp); if(!una) U.comp = '';
   const chip = (id,l)=>`<button class="chip ${U.comp===id?'on':''}" data-act="compCat" data-v="${esc(id)}">${l}</button>`;
   const M = Array.from({length:12},(_,i)=>{ const x = presMes(i+1).filter(y=>una ? y.c.id===una.id : y.suma && y.hay);
@@ -1418,8 +1419,8 @@ function vComparar(){
     <section class="card mt" style="padding:8px 14px">${M.map(x=>{ const d = x.v-x.p, over = x.p>0 && d>0;
       const t = x.rel>0 && !x.v ? 'Por venir' : !x.p ? 'Sin presupuesto' : over ? 'Te pasaste '+fmt(d) : (x.rel<0?'Sobraron ':'Quedan ')+fmt(-d);
       return `<button class="cmp ${x.rel===0?'now':''} ${x.rel>0&&!x.v?'luego':''}" data-act="${una?'ajustarPres':'irMes'}" ${una?`data-id="${esc(una.id)}" data-m="${x.m}"`:`data-v="${x.m}"`}>
-        <span class="m">${MES_C[x.m-1]}</span><span class="tx"><span class="row"><span class="${over?'over':''}">${t}</span><span>${fmtC(x.v)}<small> de ${fmtC(x.p)}</small></span></span>
-        <span class="b"><i class="p" style="width:${x.p/max*100}%"></i><i class="v ${over?'over':''}" style="width:${x.v/max*100}%"></i></span></span></button>`; }).join('')}</section>
+        <span class="m">${MES_C[x.m-1]}</span><span class="tx"><span class="row"><span class="${over?'over':''}">${t}</span><span>${x.rel>0&&!x.v ? `<small>${fmtC(x.p)}</small>` : `${fmtC(x.v)}<small> de ${fmtC(x.p)}</small>`}</span></span>
+        <span class="b"><i class="p" style="width:${x.p/max*100}%"></i>${x.v?`<i class="v ${over?'over':''}" style="width:${x.v/max*100}%"></i>`:''}</span></span></button>`; }).join('')}</section>
     <div class="legend" style="justify-content:center;margin-top:12px"><span><span class="dot" style="background:#CBD3EA"></span>Presupuesto</span><span><span class="dot" style="background:#7C5CFA"></span>Gasté</span></div>
     <p class="note" style="text-align:center">${una?'Toca un mes para ajustar su presupuesto.':'Toca un mes para abrirlo.'}</p></main>`;
 }
@@ -2041,7 +2042,7 @@ document.addEventListener('click', async e=>{
     case 'quitarSolo': encolar(opQuitarPres('s', F.c, F.mes)); cerrarSheet(); toast('✏️ Volvió al presupuesto de siempre'); break;
     case 'guardarPres': guardarPres(); break;
     case 'compararPres': U.desde = U.tab==='mes' ? 'mes' : null; U.tab = 'mas'; U.sub = 'comp'; U.anim = true; vib(); render(); window.scrollTo({top:0}); break;
-    case 'compCat': U.comp = v; render(); break;
+    case 'compCat': U.comp = v; render(); { const on = $('.filters .on'); if(on && on.scrollIntoView) on.scrollIntoView({inline:'center', block:'nearest'}); } break;
     case 'verDeuda': verDeuda(Number(el.dataset.i)); break;
     case 'ahorrarEn': formMov('ahorro', null, v); break;
     case 'lista': { const sec = el.dataset.sec, id = el.dataset.id; const row = id ? listas()[sec].find(x=>x.id===id) : null; formLista(sec, row); break; }
