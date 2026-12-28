@@ -16,7 +16,7 @@ async def main():
                 e.reset(); c=await e.contexto(b,w,h,device_scale_factor=esc,reduced_motion='reduce'); 
                 await c.unroute('https://fonts.g*/**'); g=await c.new_page(); await g.clock.set_fixed_time(HOY); await g.goto(e.app); await e.conectar(g); await g.evaluate(DATOS)
                 await g.wait_for_timeout(2500); await g.evaluate("sincronizar=async()=>false;U.tab='mes';U.mes=3;U.sub=null;scrollTo(0,0);render()")
-                async def foto(n,full=False): await g.wait_for_timeout(900); await g.screenshot(path=f'{D}/{nom}-{n}.png',full_page=full)
+                async def foto(n,full=False): await g.wait_for_timeout(900); await g.screenshot(path=f'{D}/{nom}-{n}.jpg',full_page=full,type='jpeg',quality=72)
                 await foto('1-mes'); await foto('1-mes-completo',True)
                 await g.evaluate('verNecesito()'); await foto('2-cuentas'); await g.evaluate('cerrarSheet()'); await g.wait_for_timeout(400)
                 await g.evaluate("formPres(cfg().categorias.find(c=>c.n==='🛒 Mercado'),3)"); await foto('3-ajustar'); await g.evaluate('cerrarSheet()'); await g.wait_for_timeout(400)
