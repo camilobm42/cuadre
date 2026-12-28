@@ -2,7 +2,7 @@ name: Revisar Cuadre
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, claude/por-conseguir-pruebas]
 permissions:
   contents: read
 concurrency:
@@ -23,4 +23,13 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install playwright==1.66.1
-      - run: bash pruebas/revisar.sh
+      - run: mkdir -p /tmp/cap/rev /tmp/cap/fotos
+      - run: bash pruebas/revisar.sh /tmp/cap/rev
+      - if: always()
+        run: python3 pruebas/capturas.py /tmp/cap/fotos
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: /tmp/cap
+          retention-days: 1
