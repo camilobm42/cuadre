@@ -44,11 +44,12 @@ REVISAR = r"""()=>{
   scrollTo({top:y0,behavior:'instant'}); if(hoja) hoja.scrollTop=h0;
   return [...new Set(malos)]; }"""
 PANTALLAS = [(t, f"U.tab='{t}';U.sub=null;U.verTodo=true;U.verCats=true;render()") for t in ('mes', 'pagos', 'deudas', 'mas')] + \
-            [(s, f"U.tab='mas';U.sub='{s}';render()") for s in ('metas', 'cats', 'ings', 'ano', 'ajustes')]
+            [(s, f"U.tab='mas';U.sub='{s}';render()") for s in ('metas', 'cats', 'ings', 'ano', 'comp', 'ajustes')]
 FORMULARIOS = [('anotar', 'menuAnotar()'), ('gasto', "formMov('gastos')"), ('editar gasto', "formMov('gastos',vista().find(r=>r.id==='gastos0'))"),
                ('ingreso', "formMov('ingresos')"), ('ahorro', "formMov('ahorro')"), ('pago fijo', "formPago('fijos')"), ('cuota', "formPago('cuotas')"),
                ('deuda', "formLista('deuda',listas().deuda.find(d=>d.id==='deudaL'))"), ('meta', "formLista('meta',listas().meta.find(d=>d.id==='metaL'))"),
                ('categoría', "formLista('categoria',listas().categoria.find(d=>d.id==='catL'))"), ('conexión', 'formConexion()'), ('copia', 'menuCopia()'),
+               ('lo que necesito', 'verNecesito()'), ('ajustar presupuesto', "formPres(cfg().categorias.find(c=>c.id==='catL'),mesActual())"),
                ('cambio de año', 'explicarAnio()'),
                ('enlace nuevo', "confirmarEnlace('https://script.google.com/macros/s/OTRO/exec','x')")]
 async def main():

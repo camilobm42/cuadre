@@ -214,4 +214,12 @@ t('El respaldo nocturno se activa solo, guarda la fecha y avisa si falla', ()=>{
   M2.PROPS.RESPALDO_TS=String(Date.now()-4*86400000); assert.equal(M2.post([]).estado.respaldo.viejo,true);
   M2.ctx.configurar && (M2.exportaOk=true, M2.ctx.configurar()); assert.equal(M2.triggers.length,1); assert.equal(M2.post([]).estado.respaldo.error,'');
 });
+t('Presupuesto de un mes: se guarda con año 2000, no se mezcla con los gastos y sigue a la categoría si la renombran', ()=>{
+  M.LIBRO = sim.nuevoLibro(); const A=new Cel('Ana'), B=new Cel('Luis'); A.sync(); B.sync();
+  const c=A.data.config.categorias.find(x=>x.n==='🛒 Mercado'), id='prs_202703_'+c.id, f=v=>({fecha:'2027-03-01',nombre:c.n,valor:v,quien:'',nota:'Presupuesto solo de marzo de 2027'});
+  A.op({op:'create',id,anio:2000,mes:3,sec:'gastos',ref:{nombre:c.id},f:f(600000)}); B.op({op:'create',id,anio:2000,mes:3,sec:'gastos',ref:{nombre:c.id},f:f(650000)});
+  A.sync(); B.sync(); A.op({op:'patch',id:c.id,sec:'categoria',f:{n:'🛒 Comida'}}); A.sync();
+  const x=A.data.filas.filter(r=>r.id===id); assert.equal(x.length,1); assert.equal(x[0].valor,650000); assert.equal(x[0].anio,2000); assert.equal(x[0].nombre,'🛒 Comida');
+  assert.equal(A.data.filas.filter(r=>r.anio===2027).length,144); M.LIBRO = sim.nuevoLibro();
+});
 console.log(`\n${ok} pruebas pasaron`);
