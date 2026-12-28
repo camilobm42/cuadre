@@ -26,6 +26,8 @@ Responder a Camilo en español sencillo, con la conclusión primero.
 - Una fila por registro, con ID. Borrar es marcar `borrado`.
 - `aplicarOps` en la app y `aplicar_` en el puente deben comportarse igual.
 - Cambiar de conexión siempre se pregunta y conserva lo que falta por subir.
+- El presupuesto de siempre está en la categoría. Los cambios por mes son filas de `gastos` con año 2000 (códigos `prs_`, `prh_`, `prc_`; ver "presupuesto del mes" en `index.html`). No borrarlas ni sumarlas como gastos.
+- «Necesito» cuenta cada peso una sola vez y nunca ajusta un presupuesto solo.
 - Escapar con `esc()` todo texto del usuario que vaya a la pantalla.
 
 ## Antes de entregar

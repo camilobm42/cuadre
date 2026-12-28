@@ -20,9 +20,11 @@ sleep 1.5
 python3 pruebas/test_app.py "$@" >"$T/app" 2>&1 & P1=$!
 python3 pruebas/test_casos.py >"$T/casos" 2>&1 & P2=$!
 python3 pruebas/test_pantallas.py "$@" >"$T/pantallas" 2>&1 & P3=$!
+python3 pruebas/test_presupuesto.py >"$T/presupuesto" 2>&1 & P4=$!
 R=0
 wait $P1 || R=1; echo; echo "— La app"; cat "$T/app"
 wait $P2 || R=1; echo; echo "— Enlaces, cambio de año, copias y actualización"; cat "$T/casos"
 wait $P3 || R=1; echo; echo "— Pantallas de 320 a 1440 px"; cat "$T/pantallas"
+wait $P4 || R=1; echo; echo "— Lo que necesito y presupuesto"; cat "$T/presupuesto"
 echo; [ $R = 0 ] && echo "✅ TODO BIEN: se puede publicar" || echo "❌ Hay fallas: NO se publica"
 exit $R
