@@ -78,7 +78,7 @@ async def historia(e, b, errs):
     await subir(g); ok('Después de subir queda igual', await mercado(g) == [500, 550] + [650]*10)
     ok('Los presupuestos guardados no se cuentan como gastos', await g.evaluate("resumen(1).dia+resumen(2).dia+porCategoria(1).length") == 0)
     ok('… y en la copia salen como «Presupuesto»', 'Presupuesto;2027;Enero' in await g.evaluate("armarCopia()[1].text()"))
-    await g.evaluate(f"(()=>{{const r={CAT};formLista('categoria',r);$('#f-nombre').value='Comida';guardarLista()}})()"); await subir(g)
+    await g.evaluate(f"formLista('categoria',{CAT})"); await g.wait_for_timeout(350); await g.fill('#f-nombre', 'Comida'); await g.click('[data-act=guardarLista]'); await g.wait_for_timeout(400); await subir(g)
     ok('Renombrar la categoría no pierde sus presupuestos', await g.evaluate("[1,2,3].map(m=>presDe(cfg().categorias.find(c=>c.n==='🛒 Comida'),m)/1000).join()") == '500,550,650')
     await g.click('.nav [data-v=mes]'); await g.click('[data-act=compararPres]'); await g.wait_for_timeout(300)
     ok('Comparar mes a mes: 12 meses', await g.locator('.cmp').count() == 12)
